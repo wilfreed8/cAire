@@ -1,4 +1,3 @@
-
 import apiClient from './client';
 import {
   CoachingSession,
@@ -56,4 +55,10 @@ export const coachingAPI = {
   deleteSession: async (sessionId: number): Promise<{ message: string }> => {
     return await apiClient.delete(`/coaching/sessions/${sessionId}`);
   },
-};
+};echo "# caire_app" >> README.md 
+git init 
+git add README.md 
+git commit -m "premier commit" 
+git branch -M main 
+git remote add origin https://github.com/khalidaattar7-ship-it/caire_app.git
+ git push -u origin main

@@ -237,11 +237,11 @@ export class OpenRouterService {
    * Build conversation history from messages
    */
   buildConversationHistory(
-    userMessages: Array<{ sender: string; content: string }>
+    userMessages: Array<{ sender: string; message: string }>
   ): Message[] {
     return userMessages.map((msg) => ({
       role: msg.sender === 'user' ? 'user' : 'assistant',
-      content: msg.content,
+      content: msg.message,
     })) as Message[];
   }
 

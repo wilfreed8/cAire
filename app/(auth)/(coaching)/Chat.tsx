@@ -1,19 +1,29 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-    Animated,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  Alert,
+  ActivityIndicator,
+  Dimensions,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as SecureStore from 'expo-secure-store';
+import { coachingAPI } from '@/src/api/coaching';
+import { openRouterService } from '@/src/services/openrouter';
+import { getCoachConfig } from '@/src/config/openrouter';
+import { CoachingSession, CoachingMessage } from '@/src/types/api';
+
+const { width } = Dimensions.get('window');
 
 // ==================== CONSTANTS ====================
 
@@ -24,16 +34,19 @@ const COLORS = {
   accentPurple: '#b8a4f5',
   white: '#FFFFFF',
   background: '#f8f9ff',
+  backgroundAlt: '#f0f9f9',
   textPrimary: '#1a2c5b',
   textSecondary: '#5a6b8c',
   textLight: '#8a9bb8',
   cardBorder: 'rgba(79, 179, 180, 0.15)',
-  messageBot: '#FFFFFF',
-  messageUser: '#6bcf9b',
+  userBubble: '#4fb3b4',
+  aiBubble: '#f5f6fa',
 };
 
 const FONTS = {
-  titleMedium: 18,
+  titleLarge: 28,
+  titleMedium: 22,
+  titleSmall: 18,
   textLarge: 16,
   textMedium: 14,
   textSmall: 12,
@@ -44,527 +57,465 @@ const FONTS = {
   weightRegular: '400' as const,
 };
 
-// ==================== TYPES ====================
+// ==================== COACH CONFIGS ====================
 
-interface Message {
-  id: string;
-  text: string;
-  sender: 'user' | 'bot';
-  timestamp: string;
-  type?: 'text' | 'suggestion' | 'recommendation';
-}
-
-interface QuickReply {
-  id: string;
-  text: string;
-  icon?: string;
-}
-
-// ==================== DUMMY DATA ====================
-
-const AI_COACHES = [
-  {
-    id: 'sleep',
+const COACH_CONFIGS: Record<string, { name: string; icon: string; color: string; gradient: string[] }> = {
+  sleep: {
     name: 'Sleep Coach',
-    description: 'Improve your sleep quality',
     icon: 'moon',
     color: '#b8a4f5',
     gradient: ['#b8a4f5', '#9d88e0'],
-    specialization: 'Sleep Optimization',
-    availability: 'Available 24/7',
   },
-  {
-    id: 'stress',
+  stress: {
     name: 'Stress Coach',
-    description: 'Manage stress & anxiety',
     icon: 'leaf',
     color: '#6bcf9b',
     gradient: ['#6bcf9b', '#5ab889'],
-    specialization: 'Stress Management',
-    availability: 'Available 24/7',
   },
-  {
-    id: 'mood',
+  mood: {
     name: 'Mood Coach',
-    description: 'Enhance emotional wellness',
     icon: 'happy',
     color: '#4fb3b4',
     gradient: ['#4fb3b4', '#3fa0a1'],
-    specialization: 'Emotional Health',
-    availability: 'Available 24/7',
   },
-  {
-    id: 'activity',
+  activity: {
     name: 'Fitness Coach',
-    description: 'Stay active and healthy',
     icon: 'fitness',
     color: '#6bcf9b',
     gradient: ['#6bcf9b', '#5ab889'],
-    specialization: 'Physical Wellness',
-    availability: 'Available 24/7',
   },
-];
-
-const COACH_INFO = {
-  name: 'Sleep Coach',
-  status: 'Online',
-  icon: 'moon',
-  color: '#b8a4f5',
-  gradient: ['#b8a4f5', '#9d88e0'],
 };
-
-const INITIAL_MESSAGES: Message[] = [
-  {
-    id: '1',
-    text: "Hi! I'm your Sleep Coach. I'm here to help you improve your sleep quality and develop better sleep habits. How can I assist you today?",
-    sender: 'bot',
-    timestamp: '10:30 AM',
-    type: 'text',
-  },
-];
-
-const QUICK_REPLIES: QuickReply[] = [
-  { id: '1', text: 'Sleep better', icon: 'moon' },
-  { id: '2', text: 'Reduce stress', icon: 'leaf' },
-  { id: '3', text: 'Morning routine', icon: 'sunny' },
-  { id: '4', text: 'Meditation tips', icon: 'flower' },
-];
-
-const SUGGESTIONS = [
-  { id: '1', text: 'How can I fall asleep faster?' },
-  { id: '2', text: 'What s a good bedtime routine?' },
-  { id: '3', text: 'Tips for better sleep quality' },
-];
-
-// ==================== TYPING INDICATOR COMPONENT ====================
-
-function TypingIndicator() {
-  const dot1 = useRef(new Animated.Value(0)).current;
-  const dot2 = useRef(new Animated.Value(0)).current;
-  const dot3 = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const animation = Animated.loop(
-      Animated.stagger(200, [
-        Animated.sequence([
-          Animated.timing(dot1, {
-            toValue: 1,
-            duration: 400,
-            useNativeDriver: true,
-          }),
-          Animated.timing(dot1, {
-            toValue: 0,
-            duration: 400,
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(dot2, {
-            toValue: 1,
-            duration: 400,
-            useNativeDriver: true,
-          }),
-          Animated.timing(dot2, {
-            toValue: 0,
-            duration: 400,
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(dot3, {
-            toValue: 1,
-            duration: 400,
-            useNativeDriver: true,
-          }),
-          Animated.timing(dot3, {
-            toValue: 0,
-            duration: 400,
-            useNativeDriver: true,
-          }),
-        ]),
-      ])
-    );
-    animation.start();
-
-    return () => animation.stop();
-  }, []);
-
-  const dotStyle = (anim: Animated.Value) => ({
-    opacity: anim.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0.3, 1],
-    }),
-    transform: [
-      {
-        scale: anim.interpolate({
-          inputRange: [0, 1],
-          outputRange: [1, 1.2],
-        }),
-      },
-    ],
-  });
-
-  return (
-    <View style={styles.typingContainer}>
-      <View style={styles.typingBubble}>
-        <Animated.View style={[styles.typingDot, dotStyle(dot1)]} />
-        <Animated.View style={[styles.typingDot, dotStyle(dot2)]} />
-        <Animated.View style={[styles.typingDot, dotStyle(dot3)]} />
-      </View>
-    </View>
-  );
-}
-
-
 
 // ==================== MAIN COMPONENT ====================
 
-export default function AIChatScreen() {
-    const onBack = () => {
-        router.back();
-        };
-  const insets = useSafeAreaInsets();
-  const { coachId, recommendationId, topicId } = useLocalSearchParams();
-  const currentCoach = coachId ? AI_COACHES.find(c => c.id === coachId) : null;
-  const coachInfo = currentCoach || COACH_INFO;
+export default function ChatScreen() {
+  const params = useLocalSearchParams();
+  const coachId = (params.coachId as string) || 'sleep';
+  
   const scrollViewRef = useRef<ScrollView>(null);
 
   // ==================== STATE ====================
-  const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
-  const [inputText, setInputText] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSending, setIsSending] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
+  
+  const [session, setSession] = useState<CoachingSession | null>(null);
+  const [messages, setMessages] = useState<CoachingMessage[]>([]);
+  const [inputText, setInputText] = useState('');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
 
-  // Set initial message based on params
+  const coachConfig = COACH_CONFIGS[coachId] || COACH_CONFIGS.sleep;
+
+  // ==================== EFFECTS ====================
+
   useEffect(() => {
-    if (coachId) {
-      const coach = AI_COACHES.find(c => c.id === coachId);
-      if (coach) {
-        setMessages([{
-          id: '1',
-          text: `Hi! I'm your ${coach.name}. ${coach.description}. How can I assist you today?`,
-          sender: 'bot',
-          timestamp: '10:30 AM',
-          type: 'text',
-        }]);
-      }
-    } else if (recommendationId) {
-      const recMessages = {
-        '1': "Let's start your morning meditation. Find a quiet place, sit comfortably, and focus on your breath. Ready to begin?",
-        '2': "Time for breathing exercises! Let's practice deep breathing to reduce stress. Inhale for 4 counts, hold for 4, exhale for 4.",
-        '3': "Evening wind down: Let's prepare for restful sleep. What usually helps you relax before bed?",
-      };
-      const message = recMessages[recommendationId as keyof typeof recMessages] || "Let's work on this recommendation together!";
-      setMessages([{
-        id: '1',
-        text: message,
-        sender: 'bot',
-        timestamp: '10:30 AM',
-        type: 'text',
-      }]);
-    } else if (topicId) {
-      const topicMessages = {
-        '1': "Sleep better is a great topic! What aspects of sleep would you like to improve?",
-        '2': "Reducing anxiety is important. What triggers your anxiety most often?",
-        '3': "Boosting energy is key. What drains your energy during the day?",
-        '4': "Improving focus helps with productivity. What distracts you most?",
-        '5': "Managing stress is essential. What stress management techniques have you tried?",
-        '6': "Building habits takes time. What habit would you like to develop?",
-      };
-      const message = topicMessages[topicId as keyof typeof topicMessages] || "Let's discuss this topic!";
-      setMessages([{
-        id: '1',
-        text: message,
-        sender: 'bot',
-        timestamp: '10:30 AM',
-        type: 'text',
-      }]);
+    initializeChat();
+  }, [coachId]);
+
+  useEffect(() => {
+    // Scroll to bottom when new messages arrive
+    if (messages.length > 0) {
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 100);
     }
-  }, [coachId, recommendationId, topicId]);
+  }, [messages]);
 
-  // ==================== HANDLERS ====================
-  const handleSendMessage = () => {
-    if (inputText.trim().length === 0) return;
+  // ==================== INITIALIZATION ====================
 
-    const newMessage: Message = {
-      id: Date.now().toString(),
-      text: inputText.trim(),
-      sender: 'user',
-      timestamp: new Date().toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-      }),
-      type: 'text',
-    };
+  const initializeChat = async () => {
+    setIsLoading(true);
 
-    setMessages((prev) => [...prev, newMessage]);
+    try {
+      console.log('🔐 Checking authentication...');
+      const token = await SecureStore.getItemAsync('authToken');
+
+      if (!token) {
+        Alert.alert('Authentication Required', 'Please login to continue.', [
+          { text: 'Go to Login', onPress: () => router.replace('/(auth)/Auth') },
+        ]);
+        return;
+      }
+
+      // Try to load existing active session or create new one
+      await loadOrCreateSession();
+
+    } catch (error: any) {
+      console.error('❌ Chat initialization error:', error);
+      Alert.alert('Error', 'Failed to start chat session. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const loadOrCreateSession = async () => {
+    try {
+      // Check for active sessions
+      const activeSessions = await coachingAPI.getActiveSessions();
+      const existingSession = activeSessions.find(
+        (s) => s.topic === coachId && s.status === 'active'
+      );
+
+      if (existingSession) {
+        console.log('✅ Found existing session:', existingSession.id);
+        setSession(existingSession);
+        
+        // Load messages from session
+        if (existingSession.messages && existingSession.messages.length > 0) {
+          setMessages(existingSession.messages);
+        } else {
+          // Send welcome message
+          await sendWelcomeMessage(existingSession);
+        }
+      } else {
+        // Create new session
+        console.log('📝 Creating new session...');
+        const response = await coachingAPI.createSession({
+          topic: coachId,
+          title: `${coachConfig.name} Session`,
+          initial_message: 'Hello, I would like to start a coaching session.',
+        });
+
+        setSession(response.session);
+        
+        // Send welcome message
+        await sendWelcomeMessage(response.session);
+      }
+
+    } catch (error: any) {
+      console.error('❌ Session error:', error);
+      throw error;
+    }
+  };
+
+  const sendWelcomeMessage = async (currentSession: CoachingSession) => {
+    try {
+      const welcomePrompt = `Greet the user warmly and briefly introduce yourself as their ${coachConfig.name}. 
+      Ask them how they're doing and what they'd like to work on today. Keep it brief and friendly (2-3 sentences).`;
+
+      const aiResponse = await openRouterService.chat(
+        [{ role: 'user', content: welcomePrompt }],
+        coachId
+      );
+
+      const welcomeMessage: CoachingMessage = {
+        id: Date.now(),
+        coaching_session_id: currentSession.id,
+        sender: 'ai',
+        message: aiResponse,
+        suggested_actions: [],
+        resources: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
+      setMessages([welcomeMessage]);
+
+      // Generate initial suggestions
+      generateSuggestions(aiResponse);
+
+    } catch (error) {
+      console.error('❌ Welcome message error:', error);
+      // Fallback welcome message
+      const fallbackMessage: CoachingMessage = {
+        id: Date.now(),
+        coaching_session_id: currentSession.id,
+        sender: 'ai',
+        message: `Hello! I'm your ${coachConfig.name}. I'm here to support you on your wellness journey. How are you feeling today? What would you like to work on?`,
+        suggested_actions: [],
+        resources: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      setMessages([fallbackMessage]);
+    }
+  };
+
+  // ==================== MESSAGE HANDLING ====================
+
+  const handleSendMessage = async () => {
+    if (!inputText.trim() || !session || isSending) return;
+
+    const userMessageText = inputText.trim();
     setInputText('');
-
-    // Simulate bot response
+    setIsSending(true);
     setIsTyping(true);
-    setTimeout(() => {
-      let botText = "That's a great question! ";
-      if (coachId === 'sleep') {
-        botText += "Based on your sleep data, I recommend trying the 4-7-8 breathing technique before bed. Would you like me to guide you through it?";
-      } else if (coachId === 'stress') {
-        botText += "For stress management, progressive muscle relaxation can be very effective. Shall we try a quick session?";
-      } else if (coachId === 'mood') {
-        botText += "To boost your mood, try practicing gratitude. What are three things you're grateful for today?";
-      } else if (coachId === 'activity') {
-        botText += "Staying active is key! Let's plan a 10-minute walk. When works best for you?";
-      } else {
-        botText += "Based on your wellness data, I have some personalized recommendations for you.";
-      }
-      const botResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        text: botText,
-        sender: 'bot',
-        timestamp: new Date().toLocaleTimeString('en-US', {
-          hour: 'numeric',
-          minute: '2-digit',
-        }),
-        type: 'text',
-      };
-      setMessages((prev) => [...prev, botResponse]);
-      setIsTyping(false);
-    }, 2000);
+    setSuggestions([]);
 
-    // Scroll to bottom
-    setTimeout(() => {
-      scrollViewRef.current?.scrollToEnd({ animated: true });
-    }, 100);
-  };
-
-  const handleQuickReply = (reply: QuickReply) => {
-    const newMessage: Message = {
-      id: Date.now().toString(),
-      text: reply.text,
+    // Add user message immediately
+    const newUserMessage: CoachingMessage = {
+      id: Date.now(),
+      coaching_session_id: session.id,
       sender: 'user',
-      timestamp: new Date().toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-      }),
-      type: 'text',
+      message: userMessageText,
+      suggested_actions: [],
+      resources: [],
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, newMessage]);
+    setMessages((prev) => [...prev, newUserMessage]);
 
-    // Simulate bot response
-    setIsTyping(true);
-    setTimeout(() => {
-      let botText = `Let me help you with ${reply.text.toLowerCase()}. `;
-      if (coachId === 'sleep') {
-        botText += "I've analyzed your recent sleep patterns and have some personalized tips for better rest.";
-      } else if (coachId === 'stress') {
-        botText += "Stress reduction is important. Let's work on some techniques that suit your lifestyle.";
-      } else if (coachId === 'mood') {
-        botText += "Mood enhancement comes from consistent small practices. What has helped you feel better recently?";
-      } else if (coachId === 'activity') {
-        botText += "Physical activity boosts both body and mind. What type of movement do you enjoy most?";
-      } else {
-        botText += "I've analyzed your recent wellness data and have some personalized recommendations for you.";
+    try {
+      console.log('💬 Sending message to AI...');
+
+      // Build conversation history
+      const conversationHistory = openRouterService.buildConversationHistory(
+        [...messages, newUserMessage].map((m) => ({
+          sender: m.sender,
+          message: m.message,
+        }))
+      );
+
+      // Get AI response
+      const aiResponse = await openRouterService.chat(conversationHistory, coachId);
+
+      console.log('✅ AI response received');
+
+      // Save messages to backend
+      try {
+        await coachingAPI.sendMessage(session.id, userMessageText);
+      } catch (backendError) {
+        console.warn('⚠️ Backend save failed, continuing with local state:', backendError);
       }
-      const botResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        text: botText,
-        sender: 'bot',
-        timestamp: new Date().toLocaleTimeString('en-US', {
-          hour: 'numeric',
-          minute: '2-digit',
-        }),
-        type: 'text',
-      };
-      setMessages((prev) => [...prev, botResponse]);
-      setIsTyping(false);
-    }, 2000);
 
-    setTimeout(() => {
-      scrollViewRef.current?.scrollToEnd({ animated: true });
-    }, 100);
+      // Add AI message
+      const aiMessage: CoachingMessage = {
+        id: Date.now() + 1,
+        coaching_session_id: session.id,
+        sender: 'ai',
+        message: aiResponse,
+        suggested_actions: [],
+        resources: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
+      setMessages((prev) => [...prev, aiMessage]);
+
+      // Generate suggestions for next message
+      generateSuggestions(aiResponse);
+
+    } catch (error: any) {
+      console.error('❌ Send message error:', error);
+      
+      // Show error message
+      const errorMessage: CoachingMessage = {
+        id: Date.now() + 1,
+        coaching_session_id: session.id,
+        sender: 'ai',
+        message: "I apologize, but I'm having trouble responding right now. Please try again in a moment. If the issue persists, please check your connection or try restarting the session.",
+        suggested_actions: [],
+        resources: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+
+      setMessages((prev) => [...prev, errorMessage]);
+
+      Alert.alert('Error', error.message || 'Failed to send message. Please try again.');
+    } finally {
+      setIsSending(false);
+      setIsTyping(false);
+    }
   };
 
-  const handleSuggestion = (suggestion: string) => {
+  const generateSuggestions = async (lastMessage: string) => {
+    try {
+      const suggestions = await openRouterService.generateSuggestion(lastMessage, coachId);
+      setSuggestions(suggestions);
+    } catch (error) {
+      console.error('Failed to generate suggestions:', error);
+    }
+  };
+
+  const handleSuggestionPress = (suggestion: string) => {
     setInputText(suggestion);
+    setSuggestions([]);
+  };
+
+  const handleEndSession = async () => {
+    if (!session) return;
+
+    Alert.alert(
+      'End Session',
+      'Are you sure you want to end this coaching session?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'End Session',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await coachingAPI.completeSession(session.id);
+              router.back();
+            } catch (error) {
+              console.error('Failed to end session:', error);
+              router.back();
+            }
+          },
+        },
+      ]
+    );
   };
 
   // ==================== RENDER METHODS ====================
 
+  const formatTime = (timestamp: string): string => {
+    const date = new Date(timestamp);
+    const hours = date.getHours();
+    const minutes = date.getMinutes();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    const displayHours = hours % 12 || 12;
+    const displayMinutes = minutes < 10 ? `0${minutes}` : minutes;
+    return `${displayHours}:${displayMinutes} ${ampm}`;
+  };
+
   const renderHeader = () => (
-    <View
-      style={[
-        styles.header,
-        {
-          paddingTop: Platform.OS === 'android' ? 0 : insets.top,
-        },
-      ]}
-    >
-      <LinearGradient colors={coachInfo.gradient} style={styles.headerGradient}>
+    <View style={styles.header}>
+      <Pressable onPress={() => router.back()} style={styles.backButton}>
+        <Ionicons name="chevron-back" size={24} color={COLORS.white} />
+      </Pressable>
+
+      <LinearGradient colors={coachConfig.gradient} style={styles.headerGradient}>
         <View style={styles.headerContent}>
-          <Pressable
-            style={styles.backButton}
-            onPress={onBack}
-            android_ripple={{ color: 'rgba(255,255,255,0.2)', borderless: true, radius: 20 }}
-          >
-            <Ionicons name="arrow-back" size={24} color={COLORS.white} />
-          </Pressable>
-
-          <View style={styles.coachInfoContainer}>
-            <View style={styles.coachIconSmall}>
-              <Ionicons name={coachInfo.icon as any} size={20} color={COLORS.white} />
-            </View>
-            <View style={styles.coachDetails}>
-              <Text style={styles.coachName}>{coachInfo.name}</Text>
-              <View style={styles.statusContainer}>
-                <View style={styles.statusDot} />
-                <Text style={styles.statusText}>{coachInfo.status}</Text>
-              </View>
-            </View>
+          <View style={styles.coachIconSmall}>
+            <Ionicons name={coachConfig.icon as any} size={24} color={COLORS.white} />
           </View>
-
-          <View style={styles.headerActions}>
-            <Pressable
-              style={styles.headerActionButton}
-              android_ripple={{ color: 'rgba(255,255,255,0.2)', borderless: true, radius: 20 }}
-            >
-            </Pressable>
-            <Pressable
-              style={styles.headerActionButton}
-              android_ripple={{ color: 'rgba(255,255,255,0.2)', borderless: true, radius: 20 }}
-            >
-              <Ionicons name="ellipsis-vertical" size={20} color={COLORS.white} />
-            </Pressable>
+          <View style={styles.headerText}>
+            <Text style={styles.headerTitle}>{coachConfig.name}</Text>
+            <Text style={styles.headerSubtitle}>
+              {isTyping ? 'Typing...' : 'Online • AI-Powered'}
+            </Text>
           </View>
         </View>
+
+        <Pressable onPress={handleEndSession} style={styles.endButton}>
+          <Ionicons name="close-circle-outline" size={24} color={COLORS.white} />
+        </Pressable>
       </LinearGradient>
     </View>
   );
 
-  const renderMessage = (message: Message) => {
+  const renderMessage = (message: CoachingMessage, index: number) => {
     const isUser = message.sender === 'user';
 
     return (
       <View
-        key={message.id}
-        style={[styles.messageContainer, isUser ? styles.messageUserContainer : styles.messageBotContainer]}
+        key={message.id || index}
+        style={[styles.messageContainer, isUser ? styles.userMessageContainer : styles.aiMessageContainer]}
       >
         {!isUser && (
-          <View style={[styles.messageBotIcon, { backgroundColor: `${coachInfo.color}20` }]}>
-            <Ionicons name={coachInfo.icon as any} size={16} color={coachInfo.color} />
+          <View style={[styles.avatarSmall, { backgroundColor: `${coachConfig.color}20` }]}>
+            <Ionicons name={coachConfig.icon as any} size={16} color={coachConfig.color} />
           </View>
         )}
 
-        <View style={styles.messageContent}>
-          <View
-            style={[
-              styles.messageBubble,
-              isUser ? styles.messageBubbleUser : styles.messageBubbleBot,
-            ]}
-          >
-            <Text style={[styles.messageText, isUser ? styles.messageTextUser : styles.messageTextBot]}>
-              {message.text}
-            </Text>
-          </View>
-          <Text style={[styles.messageTime, isUser ? styles.messageTimeUser : styles.messageTimeBot]}>
-            {message.timestamp}
+        <View style={[styles.messageBubble, isUser ? styles.userBubble : styles.aiBubble]}>
+          <Text style={[styles.messageText, isUser ? styles.userMessageText : styles.aiMessageText]}>
+            {message.message}
+          </Text>
+          <Text style={[styles.messageTime, isUser ? styles.userMessageTime : styles.aiMessageTime]}>
+            {formatTime(message.created_at)}
           </Text>
         </View>
       </View>
     );
   };
 
-  const renderQuickReplies = () => (
-    <View style={styles.quickRepliesContainer}>
-      <Text style={styles.quickRepliesTitle}>Quick replies</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRepliesScroll}>
-        {QUICK_REPLIES.map((reply) => (
-          <Pressable
-            key={reply.id}
-            style={styles.quickReplyChip}
-            onPress={() => handleQuickReply(reply)}
-            android_ripple={{ color: COLORS.cardBorder }}
-          >
-            {reply.icon && <Ionicons name={reply.icon as any} size={16} color={COLORS.secondary} />}
-            <Text style={styles.quickReplyText}>{reply.text}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+  const renderTypingIndicator = () => (
+    <View style={[styles.messageContainer, styles.aiMessageContainer]}>
+      <View style={[styles.avatarSmall, { backgroundColor: `${coachConfig.color}20` }]}>
+        <Ionicons name={coachConfig.icon as any} size={16} color={coachConfig.color} />
+      </View>
+
+      <View style={[styles.messageBubble, styles.aiBubble]}>
+        <View style={styles.typingIndicator}>
+          <View style={[styles.typingDot, { animationDelay: '0ms' }]} />
+          <View style={[styles.typingDot, { animationDelay: '200ms' }]} />
+          <View style={[styles.typingDot, { animationDelay: '400ms' }]} />
+        </View>
+      </View>
     </View>
   );
 
-  const renderSuggestions = () => (
-    <View style={styles.suggestionsContainer}>
-      <Text style={styles.suggestionsTitle}>Suggested questions</Text>
-      {SUGGESTIONS.map((suggestion) => (
-        <Pressable
-          key={suggestion.id}
-          style={styles.suggestionCard}
-          onPress={() => handleSuggestion(suggestion.text)}
-          android_ripple={{ color: COLORS.cardBorder }}
-        >
-          <Ionicons name="bulb-outline" size={18} color={COLORS.accentPurple} />
-          <Text style={styles.suggestionText}>{suggestion.text}</Text>
-          <Ionicons name="arrow-forward" size={16} color={COLORS.textLight} />
-        </Pressable>
-      ))}
-    </View>
-  );
+  const renderSuggestions = () => {
+    if (suggestions.length === 0) return null;
+
+    return (
+      <View style={styles.suggestionsContainer}>
+        <Text style={styles.suggestionsTitle}>Suggested topics:</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestionsScroll}>
+          {suggestions.map((suggestion, index) => (
+            <Pressable
+              key={index}
+              style={styles.suggestionChip}
+              onPress={() => handleSuggestionPress(suggestion)}
+            >
+              <Text style={styles.suggestionText} numberOfLines={2}>
+                {suggestion}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+    );
+  };
 
   const renderInputBar = () => (
-    <View
-      style={[
-        styles.inputContainer,
-        {
-          paddingBottom: Platform.OS === 'android' ? Math.max(insets.bottom, 8) : insets.bottom || 8,
-        },
-      ]}
-    >
-      <View style={styles.inputWrapper}>
-        <Pressable
-          style={styles.attachButton}
-          android_ripple={{ color: COLORS.cardBorder, borderless: true, radius: 20 }}
-        >
-          <Ionicons name="add-circle-outline" size={24} color={COLORS.textSecondary} />
-        </Pressable>
+    <View style={styles.inputContainer}>
+      {renderSuggestions()}
 
+      <View style={styles.inputWrapper}>
         <TextInput
-          style={styles.textInput}
+          style={styles.input}
           placeholder="Type your message..."
           placeholderTextColor={COLORS.textLight}
           value={inputText}
           onChangeText={setInputText}
           multiline
-          maxLength={500}
+          maxLength={1000}
+          editable={!isSending}
         />
 
         <Pressable
-          style={[styles.sendButton, inputText.trim().length === 0 && styles.sendButtonDisabled]}
+          style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
           onPress={handleSendMessage}
-          disabled={inputText.trim().length === 0}
-          android_ripple={{ color: 'rgba(255,255,255,0.3)' }}
+          disabled={!inputText.trim() || isSending}
         >
-          <LinearGradient
-            colors={inputText.trim().length > 0 ? [COLORS.accent, COLORS.secondary] : ['#e0e0e0', '#d0d0d0']}
-            style={styles.sendButtonGradient}
-          >
-            <Ionicons
-              name="send"
-              size={20}
-              color={inputText.trim().length > 0 ? COLORS.white : COLORS.textLight}
-            />
-          </LinearGradient>
+          {isSending ? (
+            <ActivityIndicator size="small" color={COLORS.white} />
+          ) : (
+            <Ionicons name="send" size={20} color={COLORS.white} />
+          )}
         </Pressable>
       </View>
     </View>
   );
 
+  // ==================== LOADING STATE ====================
+
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={coachConfig.color} />
+          <Text style={styles.loadingText}>Starting your coaching session...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   // ==================== MAIN RENDER ====================
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar barStyle="light-content" />
       {renderHeader()}
 
       <KeyboardAvoidingView
+        style={styles.keyboardAvoid}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
         <ScrollView
@@ -572,161 +523,182 @@ export default function AIChatScreen() {
           style={styles.messagesContainer}
           contentContainerStyle={styles.messagesContent}
           showsVerticalScrollIndicator={false}
-          onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
         >
-          {/* Welcome Message with Quick Replies */}
-          {messages.length === 1 && renderQuickReplies()}
+          {/* Welcome Card */}
+          <View style={styles.welcomeCard}>
+            <View style={[styles.welcomeIcon, { backgroundColor: `${coachConfig.color}20` }]}>
+              <Ionicons name={coachConfig.icon as any} size={32} color={coachConfig.color} />
+            </View>
+            <Text style={styles.welcomeTitle}>Welcome to {coachConfig.name}</Text>
+            <Text style={styles.welcomeText}>
+              I'm here to support you on your wellness journey. Share what's on your mind, and let's work
+              together to help you feel your best.
+            </Text>
+          </View>
 
           {/* Messages */}
-          {messages.map((message) => renderMessage(message))}
+          {messages.map((message, index) => renderMessage(message, index))}
 
           {/* Typing Indicator */}
-          {isTyping && <TypingIndicator />}
+          {isTyping && renderTypingIndicator()}
 
-          {/* Suggestions */}
-          {messages.length <= 2 && !isTyping && renderSuggestions()}
+          <View style={styles.bottomSpacing} />
         </ScrollView>
 
         {renderInputBar()}
       </KeyboardAvoidingView>
-    </View>
+    </SafeAreaView>
   );
 }
 
 // ==================== STYLES ====================
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
     backgroundColor: COLORS.background,
   },
+  keyboardAvoid: {
+    flex: 1,
+  },
 
-  // ========== HEADER ==========
+  // Loading
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: FONTS.textMedium,
+    color: COLORS.textSecondary,
+  },
+
+  // Header
   header: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
+    position: 'relative',
   },
   headerGradient: {
-    padding:12
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    paddingTop: Platform.OS === 'ios' ? 50 : 16,
+  },
+  backButton: {
+    position: 'absolute',
+    left: 20,
+    top: Platform.OS === 'ios' ? 50 : 16,
+    zIndex: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  coachInfoContainer: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
+    marginLeft: 50,
   },
   coachIconSmall: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(255,255,255,0.25)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
-  coachDetails: {
-    flex: 1,
-  },
-  coachName: {
+  headerText: {},
+  headerTitle: {
     fontSize: FONTS.textLarge,
-    fontWeight: FONTS.weightSemiBold,
+    fontWeight: FONTS.weightBold,
     color: COLORS.white,
-    marginBottom: 4,
+    marginBottom: 2,
   },
-  statusContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#4ade80',
-  },
-  statusText: {
+  headerSubtitle: {
     fontSize: FONTS.textSmall,
     color: 'rgba(255,255,255,0.9)',
-    fontWeight: FONTS.weightMedium,
   },
-  headerActions: {
-    flexDirection: 'row',
-    gap: 8,
+  endButton: {
+    padding: 4,
   },
-  headerActionButton: {
-    width: 40,
-    height: 40,
+
+  // Welcome Card
+  welcomeCard: {
+    backgroundColor: COLORS.white,
     borderRadius: 20,
+    padding: 20,
+    marginHorizontal: 20,
+    marginTop: 20,
+    marginBottom: 16,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.cardBorder,
+  },
+  welcomeIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 16,
+  },
+  welcomeTitle: {
+    fontSize: FONTS.titleSmall,
+    fontWeight: FONTS.weightBold,
+    color: COLORS.textPrimary,
+    marginBottom: 8,
+  },
+  welcomeText: {
+    fontSize: FONTS.textSmall,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
   },
 
-  // ========== KEYBOARD ==========
-  keyboardView: {
-    flex: 1,
-  },
-
-  // ========== MESSAGES ==========
+  // Messages
   messagesContainer: {
     flex: 1,
   },
   messagesContent: {
-    padding: 16,
-    paddingBottom: 8,
+    paddingBottom: 20,
   },
   messageContainer: {
     flexDirection: 'row',
-    marginBottom: 16,
+    marginBottom: 12,
+    paddingHorizontal: 20,
   },
-  messageUserContainer: {
+  userMessageContainer: {
     justifyContent: 'flex-end',
   },
-  messageBotContainer: {
+  aiMessageContainer: {
     justifyContent: 'flex-start',
   },
-  messageBotIcon: {
+  avatarSmall: {
     width: 32,
     height: 32,
-    borderRadius: 10,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
-    marginTop: 4,
-  },
-  messageContent: {
-    maxWidth: '75%',
   },
   messageBubble: {
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 1,
+    maxWidth: width * 0.75,
+    borderRadius: 18,
+    padding: 12,
   },
-  messageBubbleUser: {
-    backgroundColor: COLORS.messageUser,
+  userBubble: {
+    backgroundColor: COLORS.userBubble,
     borderBottomRightRadius: 4,
   },
-  messageBubbleBot: {
-    backgroundColor: COLORS.messageBot,
+  aiBubble: {
+    backgroundColor: COLORS.aiBubble,
     borderBottomLeftRadius: 4,
     borderWidth: 1,
     borderColor: COLORS.cardBorder,
@@ -735,41 +707,29 @@ const styles = StyleSheet.create({
     fontSize: FONTS.textMedium,
     lineHeight: 20,
   },
-  messageTextUser: {
+  userMessageText: {
     color: COLORS.white,
   },
-  messageTextBot: {
+  aiMessageText: {
     color: COLORS.textPrimary,
   },
   messageTime: {
     fontSize: FONTS.textTiny,
-    marginTop: 6,
-    fontWeight: FONTS.weightMedium,
+    marginTop: 4,
   },
-  messageTimeUser: {
-    color: COLORS.textLight,
+  userMessageTime: {
+    color: 'rgba(255,255,255,0.8)',
     textAlign: 'right',
   },
-  messageTimeBot: {
+  aiMessageTime: {
     color: COLORS.textLight,
-    textAlign: 'left',
   },
 
-  // ========== TYPING INDICATOR ==========
-  typingContainer: {
+  // Typing Indicator
+  typingIndicator: {
     flexDirection: 'row',
-    marginBottom: 16,
-  },
-  typingBubble: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.white,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 4,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    marginLeft: 40,
+    gap: 6,
+    paddingVertical: 4,
   },
   typingDot: {
     width: 8,
@@ -778,107 +738,55 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.textLight,
   },
 
-  // ========== QUICK REPLIES ==========
-  quickRepliesContainer: {
-    marginBottom: 20,
-  },
-  quickRepliesTitle: {
-    fontSize: FONTS.textSmall,
-    fontWeight: FONTS.weightSemiBold,
-    color: COLORS.textSecondary,
-    marginBottom: 12,
-  },
-  quickRepliesScroll: {
-    gap: 8,
-  },
-  quickReplyChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.white,
-    borderRadius: 20,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: COLORS.cardBorder,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  quickReplyText: {
-    fontSize: FONTS.textSmall,
-    fontWeight: FONTS.weightMedium,
-    color: COLORS.textPrimary,
-  },
-
-  // ========== SUGGESTIONS ==========
+  // Suggestions
   suggestionsContainer: {
-    marginTop: 12,
-    marginBottom: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
   suggestionsTitle: {
     fontSize: FONTS.textSmall,
-    fontWeight: FONTS.weightSemiBold,
     color: COLORS.textSecondary,
-    marginBottom: 12,
+    marginBottom: 8,
   },
-  suggestionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  suggestionsScroll: {
+    gap: 8,
+    paddingBottom: 8,
+  },
+  suggestionChip: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
-    padding: 14,
-    marginBottom: 8,
-    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: COLORS.cardBorder,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
+    maxWidth: 200,
   },
   suggestionText: {
-    flex: 1,
-    fontSize: FONTS.textMedium,
+    fontSize: FONTS.textSmall,
     color: COLORS.textPrimary,
-    fontWeight: FONTS.weightMedium,
+    lineHeight: 18,
   },
 
-  // ========== INPUT BAR ==========
+  // Input
   inputContainer: {
     backgroundColor: COLORS.white,
     borderTopWidth: 1,
     borderTopColor: COLORS.cardBorder,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 8,
+    paddingBottom: Platform.OS === 'ios' ? 20 : 12,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 8,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 12,
   },
-  attachButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  textInput: {
+  input: {
     flex: 1,
     backgroundColor: COLORS.background,
     borderRadius: 20,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 12,
     fontSize: FONTS.textMedium,
     color: COLORS.textPrimary,
     maxHeight: 100,
@@ -886,19 +794,19 @@ const styles = StyleSheet.create({
     borderColor: COLORS.cardBorder,
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    overflow: 'hidden',
-    marginBottom: 4,
-  },
-  sendButtonDisabled: {
-    opacity: 0.5,
-  },
-  sendButtonGradient: {
-    width: '100%',
-    height: '100%',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.accent,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sendButtonDisabled: {
+    backgroundColor: COLORS.textLight,
+    opacity: 0.5,
+  },
+
+  bottomSpacing: {
+    height: 20,
   },
 });
