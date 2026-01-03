@@ -339,7 +339,7 @@ export default function SplashScreen() {
               },
             ]}
           >
-            MindWell
+            cAIre
           </Animated.Text>
 
           {/* Tagline */}

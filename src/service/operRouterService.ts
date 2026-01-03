@@ -8,6 +8,7 @@ import { OPENROUTER_CONFIG, getCoachConfig } from '../config/openrouter';
 interface Message {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  message?: string;
 }
 
 interface OpenRouterResponse {
@@ -46,7 +47,7 @@ export class OpenRouterService {
     this.baseURL = OPENROUTER_CONFIG.API_URL;
 
     if (!this.apiKey) {
-      console.warn('⚠️ OpenRouter API key not found. Set EXPO_PUBLIC_OPENROUTER_API_KEY in your .env file');
+      console.warn('⚠️ OpenRouter API key not found. Set EXPO_PUBLIC_OPENRouter_API_KEY_GPT4 in your .env file');
     }
   }
 

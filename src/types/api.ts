@@ -288,6 +288,7 @@ export interface CoachingSession {
   message_count: number;
   created_at: string;
   updated_at: string;
+  coach_type: string ; 
   messages?: CoachingMessage[];
 }
 
@@ -309,7 +310,8 @@ export interface CoachingMessage {
 export interface CreateSessionData {
   topic: string;
   title?: string;
-  initial_message: string;
+  coach_type: string ;
+  initial_message: string | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────

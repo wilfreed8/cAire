@@ -19,9 +19,9 @@ import {
 } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { coachingAPI } from '@/src/api/coaching';
-import { openRouterService } from '@/src/services/openrouter';
 import { getCoachConfig } from '@/src/config/openrouter';
 import { CoachingSession, CoachingMessage } from '@/src/types/api';
+import { openRouterService } from '@/src/service/operRouterService';
 
 const { width } = Dimensions.get('window');
 
@@ -153,7 +153,7 @@ export default function ChatScreen() {
       // Check for active sessions
       const activeSessions = await coachingAPI.getActiveSessions();
       const existingSession = activeSessions.find(
-        (s) => s.topic === coachId && s.status === 'active'
+        (s) => s.coach_type === coachId && s.status === 'active'
       );
 
       if (existingSession) {
@@ -171,9 +171,10 @@ export default function ChatScreen() {
         // Create new session
         console.log('📝 Creating new session...');
         const response = await coachingAPI.createSession({
-          topic: coachId,
-          title: `${coachConfig.name} Session`,
-          initial_message: 'Hello, I would like to start a coaching session.',
+          coach_type: coachId,
+          topic: `${coachConfig.name} Session`,
+          title: "New Coaching Session",
+          initial_message: "hi am here to help you",
         });
 
         setSession(response.session);
@@ -194,7 +195,10 @@ export default function ChatScreen() {
       Ask them how they're doing and what they'd like to work on today. Keep it brief and friendly (2-3 sentences).`;
 
       const aiResponse = await openRouterService.chat(
-        [{ role: 'user', content: welcomePrompt }],
+        [{
+          role: 'user', message: welcomePrompt,
+          content: welcomePrompt,
+        }],
         coachId
       );
 
@@ -203,10 +207,10 @@ export default function ChatScreen() {
         coaching_session_id: currentSession.id,
         sender: 'ai',
         message: aiResponse,
+        created_at: new Date().toISOString(),
         suggested_actions: [],
         resources: [],
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        updated_at: ''
       };
 
       setMessages([welcomeMessage]);
@@ -222,10 +226,10 @@ export default function ChatScreen() {
         coaching_session_id: currentSession.id,
         sender: 'ai',
         message: `Hello! I'm your ${coachConfig.name}. I'm here to support you on your wellness journey. How are you feeling today? What would you like to work on?`,
+        created_at: new Date().toISOString(),
         suggested_actions: [],
         resources: [],
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        updated_at: ''
       };
       setMessages([fallbackMessage]);
     }
@@ -236,7 +240,7 @@ export default function ChatScreen() {
   const handleSendMessage = async () => {
     if (!inputText.trim() || !session || isSending) return;
 
-    const userMessageText = inputText.trim();
+    const userMessage = inputText.trim();
     setInputText('');
     setIsSending(true);
     setIsTyping(true);
@@ -247,11 +251,11 @@ export default function ChatScreen() {
       id: Date.now(),
       coaching_session_id: session.id,
       sender: 'user',
-      message: userMessageText,
+      message: userMessage,
+      created_at: new Date().toISOString(),
       suggested_actions: [],
       resources: [],
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      updated_at: ''
     };
 
     setMessages((prev) => [...prev, newUserMessage]);
@@ -274,7 +278,7 @@ export default function ChatScreen() {
 
       // Save messages to backend
       try {
-        await coachingAPI.sendMessage(session.id, userMessageText);
+        await coachingAPI.sendMessage(session.id, userMessage);
       } catch (backendError) {
         console.warn('⚠️ Backend save failed, continuing with local state:', backendError);
       }
@@ -285,10 +289,10 @@ export default function ChatScreen() {
         coaching_session_id: session.id,
         sender: 'ai',
         message: aiResponse,
+        created_at: new Date().toISOString(),
         suggested_actions: [],
         resources: [],
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        updated_at: ''
       };
 
       setMessages((prev) => [...prev, aiMessage]);
@@ -305,10 +309,10 @@ export default function ChatScreen() {
         coaching_session_id: session.id,
         sender: 'ai',
         message: "I apologize, but I'm having trouble responding right now. Please try again in a moment. If the issue persists, please check your connection or try restarting the session.",
+        created_at: new Date().toISOString(),
         suggested_actions: [],
         resources: [],
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        updated_at: ''
       };
 
       setMessages((prev) => [...prev, errorMessage]);
@@ -510,7 +514,7 @@ export default function ChatScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle="light-message" />
       {renderHeader()}
 
       <KeyboardAvoidingView
