@@ -9,7 +9,7 @@ export const OPENROUTER_CONFIG = {
   
   // Model selection - choose the best model for your needs
   // More models: https://openrouter.ai/models
-  DEFAULT_MODEL: 'anthropic/claude-3.5-sonnet', // Premium, very capable
+  DEFAULT_MODEL: 'openai/gpt-5.2', // Premium, very capable
   // Alternative models:
   // 'openai/gpt-4-turbo' - OpenAI's most capable
   // 'google/gemini-pro' - Google's model
@@ -28,7 +28,7 @@ export const OPENROUTER_CONFIG = {
 export const COACH_PERSONALITIES = {
   sleep: {
     name: 'Sleep Coach',
-    model: 'anthropic/claude-3.5-sonnet',
+    model: 'openai/gpt-5.2',
     systemPrompt: `You are a compassionate Sleep Coach specialized in improving sleep quality and addressing sleep-related issues. 
 
 Your approach:
